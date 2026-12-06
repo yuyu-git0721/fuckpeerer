@@ -1,0 +1,6 @@
+*.log
+selftest.txt
+debug.log
+config.ini
+probe-sensor/
+old/
