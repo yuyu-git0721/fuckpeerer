@@ -6,6 +6,8 @@
 
 只监视**你选中的那一个摄像头**。它被别的程序打开时，屏幕顶部正中冒出一颗很小的绿点；摄像头释放后绿点消失。
 
+**下载**：[最新 Release](https://github.com/yuyu-git0721/fuckpeerer/releases/latest) · `CamGuard-1.2.2.exe`（73 KB，免安装）
+
 - **不碰画面**：只读系统活动状态，不开摄像头、不抢占、不黑屏
 - **只认选中设备**：主摄像头亮灯，展台/其它摄像头被使用不触发
 - **完全静默**：无窗口、无声音、无托盘图标、零通知
@@ -163,7 +165,23 @@ pollms=400         ; 事件回调之外的兜底轮询间隔
 
 ---
 
-## 九、工程结构
+## 九、下载与 Release
+
+- 最新版：https://github.com/yuyu-git0721/fuckpeerer/releases/latest
+- 当前版本：`v1.2.2` · `CamGuard-1.2.2.exe` · 75,264 字节
+- SHA-256：`eea8df6cfca535a1480e8fc3ce178484386bfed0305a54cec4bd1c02178311df`
+- 适用系统：Windows 10 1703+ / Windows 11，依赖系统自带 .NET Framework 4.x
+- Release 同时附带 `CamGuard-1.2.2.exe.sha256` 与自动生成的 Source code (zip / tar.gz)
+
+校验下载：
+
+```powershell
+Get-FileHash .\CamGuard-1.2.2.exe -Algorithm SHA256
+```
+
+---
+
+## 十、工程结构
 
 ```
 camguard/
