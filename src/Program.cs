@@ -111,9 +111,10 @@ namespace CamGuard
             string runningPath;
             bool running = Lifecycle.IsMonitoringRunning(out runningPath);
             bool sensor = SensorActivity.Start();
-            Thread.Sleep(400);
+            Thread.Sleep(1200);
             string who = "";
-            bool active = sensor && SensorActivity.IsCameraInUse(cfg.DevicePath, cfg.DeviceName, out who);
+            bool active = sensor && SensorActivity.IsCameraInUse(cfg.SensorLink, cfg.DevicePath, cfg.DeviceName, out who);
+            SensorActivity.Report[] statusReps = sensor ? SensorActivity.Snapshot() : new SensorActivity.Report[0];
             SensorActivity.Stop();
 
             Console.WriteLine("CamGuard 状态");
@@ -124,8 +125,16 @@ namespace CamGuard
             Console.WriteLine("  后台监测   : " + (running ? "运行中 (" + runningPath + ")" : "未运行"));
             Console.WriteLine("  监测设备   : " + (cfg.DeviceName.Length > 0 ? cfg.DeviceName : "(未选择)"));
             Console.WriteLine("  设备路径   : " + cfg.DevicePath);
+            Console.WriteLine("  传感器链接 : " + (string.IsNullOrEmpty(cfg.SensorLink) ? "(未记录，运行期按硬件键/名称匹配)" : cfg.SensorLink));
             Console.WriteLine("  绿点显示器 : " + cfg.MonitorIndex + "（-1=主屏）  直径 " + cfg.DotSize + " 逻辑像素");
             Console.WriteLine("  逐设备检测 : " + (sensor ? "可用" : "不可用 - " + SensorActivity.Error));
+            if (sensor)
+            {
+                Console.WriteLine("  活动设备   : " + statusReps.Length + " 个");
+                for (int i = 0; i < statusReps.Length; i++)
+                    Console.WriteLine("               " + statusReps[i].Friendly + " streaming=" + statusReps[i].Streaming +
+                                      " procs=" + statusReps[i].ProcessCount);
+            }
             Console.WriteLine("  此刻占用   : " + (active ? "选中摄像头正在被使用: " + who : "无"));
             string auto = Install.AutoStartMethod();
             Console.WriteLine("  开机自启   : " + (auto != null ? auto : "未设置"));

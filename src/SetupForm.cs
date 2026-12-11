@@ -29,6 +29,8 @@ namespace CamGuard
         private DateTime _lastFpsAt = DateTime.UtcNow;
         private float _uiScale = 1f;
         private float _uiFontScale = 1f;
+        private string _previewSensorLink = "";
+        private DateTime _lastSensorProbe = DateTime.MinValue;
 
         /// <summary>用户确认后置为 true，主程序据此转入静默守护。</summary>
         public bool ReadyToRun;
@@ -259,6 +261,8 @@ namespace CamGuard
             }
             _frames = 0;
             _lastFpsAt = DateTime.UtcNow;
+            _previewSensorLink = "";
+            _lastSensorProbe = DateTime.MinValue;
             _timer.Start();
         }
 
@@ -287,6 +291,30 @@ namespace CamGuard
                     _frames = 0;
                     _lastFpsAt = DateTime.UtcNow;
                 }
+                CaptureSensorLink();
+            }
+        }
+
+        /// <summary>预览打开时把系统传感器报告里的符号链接记下来，运行期优先用它精确匹配。</summary>
+        private void CaptureSensorLink()
+        {
+            if (_previewSensorLink.Length > 0 || !SensorActivity.Available) return;
+            DateTime now = DateTime.UtcNow;
+            if ((now - _lastSensorProbe).TotalMilliseconds < 500) return;
+            _lastSensorProbe = now;
+            if (_lst.SelectedIndex < 0 || _lst.SelectedIndex >= _devices.Count) return;
+            CameraDevice dev = _devices[_lst.SelectedIndex];
+            string key = SensorActivity.Canonical(dev.DevicePath);
+            SensorActivity.Report[] reps = SensorActivity.Snapshot();
+            for (int i = 0; i < reps.Length; i++)
+            {
+                bool sameName = string.Equals((reps[i].Friendly ?? "").Trim(), dev.Name.Trim(), StringComparison.OrdinalIgnoreCase);
+                bool samePath = key.Length > 0 && string.Equals(SensorActivity.Canonical(reps[i].Link), key, StringComparison.OrdinalIgnoreCase);
+                if (reps[i].RawStreaming && (sameName || samePath))
+                {
+                    _previewSensorLink = reps[i].Link;
+                    return;
+                }
             }
         }
 
@@ -298,6 +326,7 @@ namespace CamGuard
                 return;
             }
             CameraDevice dev = _devices[_lst.SelectedIndex];
+            string sensorLink = _previewSensorLink;
             StopPreview();
 
             Config cfg = new Config();
@@ -306,6 +335,7 @@ namespace CamGuard
             cfg.Log = _current != null && _current.Log;
             cfg.DeviceName = dev.Name;
             cfg.DevicePath = dev.DevicePath;
+            cfg.SensorLink = sensorLink;
             cfg.MonitorIndex = _cboMonitor.SelectedIndex >= 0 ? _cboMonitor.SelectedIndex : 0;
             cfg.DotSize = (int)_numSize.Value;
             cfg.DotMargin = _current != null ? _current.DotMargin : 8;

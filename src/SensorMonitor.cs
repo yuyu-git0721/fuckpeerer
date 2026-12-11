@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -31,6 +31,7 @@ namespace CamGuard
             public string Friendly;
             public bool Streaming;      // 除本程序之外的进程正在取流
             public bool RawStreaming;   // 含本程序
+            public int ProcessCount;    // 报告中的进程数（即使 streaming=false，摄像头也可能被打开）
             public int[] Pids;
             public override string ToString()
             {
@@ -118,6 +119,7 @@ namespace CamGuard
                     c.Friendly = r.Friendly;
                     c.Streaming = r.Streaming;
                     c.RawStreaming = r.RawStreaming;
+                    c.ProcessCount = r.ProcessCount;
                     c.Pids = r.Pids == null ? new int[0] : (int[])r.Pids.Clone();
                     copy[i++] = c;
                 }
@@ -126,30 +128,55 @@ namespace CamGuard
         }
 
         /// <summary>判断指定摄像头当前是否被其它程序占用。</summary>
-        public static bool IsCameraInUse(string devicePath, string friendlyName, out string detail)
+        public static bool IsCameraInUse(string sensorLink, string devicePath, string friendlyName, out string detail)
         {
             detail = "";
             Report[] reps = Snapshot();
-            string key = Canonical(devicePath);
-            // 物理设备按实例 ID 精确匹配
-            for (int i = 0; i < reps.Length; i++)
-            {
-                if (key.Length > 0 && string.Equals(Canonical(reps[i].Link), key, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (reps[i].Streaming)
-                    {
-                        detail = Describe(reps[i]);
-                        return true;
-                    }
-                }
-            }
-            // 只有虚拟摄像头（没有设备路径）才按友好名兜底；物理设备一律走实例 ID，
-            // 避免两台同名摄像头互相误触发。
-            if (key.Length == 0 && !string.IsNullOrEmpty(friendlyName))
+            string linkKey = Canonical(sensorLink);
+            string pathKey = Canonical(devicePath);
+            string hwKey = HardwareKey(devicePath);
+            bool idSeen = false;
+
+            // 1) 首次配置时捕捉到的传感器符号链接最准
+            if (linkKey.Length > 0)
             {
                 for (int i = 0; i < reps.Length; i++)
                 {
-                    if (reps[i].Streaming && string.Equals((reps[i].Friendly ?? "").Trim(), friendlyName.Trim(), StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(Canonical(reps[i].Link), linkKey, StringComparison.OrdinalIgnoreCase)) continue;
+                    idSeen = true;
+                    if (IsActive(reps[i])) { detail = Describe(reps[i]); return true; }
+                }
+            }
+
+            // 2) DirectShow 设备路径（同一 USB 实例）
+            if (pathKey.Length > 0)
+            {
+                for (int i = 0; i < reps.Length; i++)
+                {
+                    if (!string.Equals(Canonical(reps[i].Link), pathKey, StringComparison.OrdinalIgnoreCase)) continue;
+                    idSeen = true;
+                    if (IsActive(reps[i])) { detail = Describe(reps[i]); return true; }
+                }
+            }
+
+            // 3) 驱动重装/Windows 更新后 USB 实例后缀会变，退到 VID/PID/MI 硬件键
+            if (hwKey.Length > 0)
+            {
+                for (int i = 0; i < reps.Length; i++)
+                {
+                    if (!string.Equals(HardwareKey(reps[i].Link), hwKey, StringComparison.OrdinalIgnoreCase)) continue;
+                    idSeen = true;
+                    if (IsActive(reps[i])) { detail = Describe(reps[i]); return true; }
+                }
+            }
+
+            // 4) 枚举器换了、硬件键也对不上时，按友好名兜底。
+            //    希沃/鸿合一体机的 DirectShow 路径与传感器路径经常不同源。
+            if (!idSeen && !string.IsNullOrEmpty(friendlyName))
+            {
+                for (int i = 0; i < reps.Length; i++)
+                {
+                    if (IsActive(reps[i]) && string.Equals((reps[i].Friendly ?? "").Trim(), friendlyName.Trim(), StringComparison.OrdinalIgnoreCase))
                     {
                         detail = Describe(reps[i]);
                         return true;
@@ -157,6 +184,17 @@ namespace CamGuard
                 }
             }
             return false;
+        }
+
+        /// <summary>
+        /// streaming=false 但报告里仍有进程，说明设备已被打开（Frame Server 常见）。
+        /// 对防偷窥来说“被打开”就该亮灯，不能只信 streaming 标志。
+        /// </summary>
+        private static bool IsActive(Report r)
+        {
+            if (r == null) return false;
+            if (r.Streaming) return true;
+            return r.ProcessCount > 0 && !r.RawStreaming; // 只剩本程序自己时不算
         }
 
         public static string Canonical(string path)
@@ -169,9 +207,22 @@ namespace CamGuard
             return p;
         }
 
+        /// <summary>取 usb#vid_xxxx&amp;pid_yyyy&amp;mi_00 这一段，忽略实例后缀。</summary>
+        public static string HardwareKey(string path)
+        {
+            string p = Canonical(path);
+            if (p.Length == 0) return "";
+            int first = p.IndexOf('#');
+            if (first <= 0) return p;
+            int second = p.IndexOf('#', first + 1);
+            if (second <= first) return p;
+            return p.Substring(0, second);
+        }
+
         private static string Describe(Report r)
         {
-            return (r.Friendly ?? "?") + " pid=" + (r.Pids == null ? "" : string.Join(",", Array.ConvertAll(r.Pids, delegate (int p) { return p.ToString(); })));
+            return (r.Friendly ?? "?") + " streaming=" + r.Streaming + " procs=" + r.ProcessCount +
+                   " pid=" + (r.Pids == null ? "" : string.Join(",", Array.ConvertAll(r.Pids, delegate (int p) { return p.ToString(); })));
         }
 
         internal static void Update(Dictionary<string, Report> next)
@@ -286,6 +337,7 @@ namespace CamGuard
                             rep.Pids = new int[0];
                             next[key] = rep;
                         }
+                        rep.ProcessCount += (int)pc;
                         if (streamPids.Count > 0) rep.Streaming = true;
                         if (raw) rep.RawStreaming = true;
                         if (streamPids.Count > 0)

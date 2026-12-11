@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace CamGuard
 {
@@ -22,6 +23,8 @@ namespace CamGuard
         private const int HideGraceMs = 1800;   // 传感器偶尔漏一帧/闪断时保持绿点，避免闪烁消失
         private bool _sensorReady;
         private bool _fallbackWarned;
+        private DateTime _nextSensorRetry = DateTime.MinValue;
+        private DateTime _lastSensorRestartUtc = DateTime.UtcNow;
         private bool _disposed;
 
         public Engine(Config cfg, string selfFile)
@@ -39,24 +42,70 @@ namespace CamGuard
 
         public void Start()
         {
-            _sensorReady = SensorActivity.Start();
-            if (!_sensorReady)
-            {
-                Logger.Error("sensor monitor unavailable: " + SensorActivity.Error);
-            }
+            StartSensor();
             Logger.Write("engine start; device=" + _cfg.DeviceName + " path=" + _cfg.DevicePath +
                          " sensor=" + (_sensorReady ? "ready" : "unavailable"));
+            try { SystemEvents.PowerModeChanged += OnPowerModeChanged; } catch { }
+            _lastSensorRestartUtc = DateTime.UtcNow;
             _poll.Start();
             _keep.Start();
             PollTick(null, EventArgs.Empty);
         }
 
+        /// <summary>
+        /// 开机自启时相机服务/Media Foundation 可能还没就绪，启动失败要持续重试，
+        /// 否则后台实例会整段生命周期都不亮灯。
+        /// </summary>
+        private void StartSensor()
+        {
+            if (_sensorReady) return;
+            if (SensorActivity.Start())
+            {
+                _sensorReady = true;
+                _nextSensorRetry = DateTime.MinValue;
+                Logger.Write("sensor monitor ready");
+            }
+            else
+            {
+                _nextSensorRetry = DateTime.UtcNow.AddSeconds(5);
+                Logger.Error("sensor monitor unavailable, will retry: " + SensorActivity.Error);
+            }
+        }
+
+        private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode != PowerModes.Resume) return;
+            RestartSensor("resume");
+        }
+
+        /// <summary>
+        /// 传感器监视器长时间运行后可能因 Frame Server/系统更新卡死，定时重建一次；
+        /// 相机正在使用时由 1.8 秒迟滞兜住，不会闪断。
+        /// </summary>
+        private void RestartSensor(string reason)
+        {
+            try
+            {
+                Logger.Write("sensor restart: " + reason);
+                try { SensorActivity.Stop(); } catch { }
+                _sensorReady = false;
+                _nextSensorRetry = DateTime.MinValue;
+                StartSensor();
+                _lastSensorRestartUtc = DateTime.UtcNow;
+                if (_dot.DotVisible) _dot.Reassert();
+            }
+            catch (Exception ex) { Logger.Error("sensor restart: " + ex.Message); }
+        }
+
         private void KeepTick(object sender, EventArgs e)
         {
+            DateTime now = DateTime.UtcNow;
+            if (!_sensorReady && now >= _nextSensorRetry) StartSensor();
+            else if (_sensorReady && (now - _lastSensorRestartUtc).TotalMinutes >= 15) RestartSensor("watchdog");
             if (_dot.DotVisible)
             {
                 // 每秒重新定位、重绘、压回最上层：显示器切换/休眠唤醒/DWM 重排后绿点会自动回来
-                _dot.Reassert();
+                try { _dot.Reassert(); } catch (Exception ex) { Logger.Error("dot reassert: " + ex.Message); }
             }
             else if (_dot.Visible)
             {
@@ -72,7 +121,7 @@ namespace CamGuard
                 bool active = false;
                 string who = "";
                 if (_sensorReady)
-                    active = SensorActivity.IsCameraInUse(_cfg.DevicePath, _cfg.DeviceName, out who);
+                    active = SensorActivity.IsCameraInUse(_cfg.SensorLink, _cfg.DevicePath, _cfg.DeviceName, out who);
 
                 if (active) _lastActiveUtc = now;
 
@@ -114,6 +163,7 @@ namespace CamGuard
         {
             if (_disposed) return;
             _disposed = true;
+            try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { }
             try { _poll.Stop(); _poll.Dispose(); } catch { }
             try { _keep.Stop(); _keep.Dispose(); } catch { }
             try { _dot.HideDot(); _dot.Dispose(); } catch { }

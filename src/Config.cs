@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -14,6 +14,7 @@ namespace CamGuard
 
         public string DevicePath = "";
         public string DeviceName = "";
+        public string SensorLink = "";   // 首次配置时捕捉到的系统传感器符号链接，优先用它精确匹配
 
         public int MonitorIndex = 0;      // -1 = primary
         public int DotSize = 14;          // device-independent px
@@ -63,6 +64,7 @@ namespace CamGuard
                 case "device":
                     if (key == "path") DevicePath = val;
                     else if (key == "name") DeviceName = val;
+                    else if (key == "sensorlink") SensorLink = val;
                     break;
                 case "ui":
                     if (key == "monitor") MonitorIndex = I(val, MonitorIndex);
@@ -113,6 +115,7 @@ namespace CamGuard
             sb.AppendLine("[device]");
             sb.AppendLine("name=" + DeviceName);
             sb.AppendLine("path=" + DevicePath);
+            sb.AppendLine("sensorlink=" + SensorLink);
             sb.AppendLine();
             sb.AppendLine("[ui]");
             sb.AppendLine("; monitor 从 0 开始，-1 表示主屏");

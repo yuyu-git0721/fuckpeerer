@@ -1,4 +1,4 @@
-# fuckpeerer · 轻量摄像头防偷窥监测（Windows）
+﻿# fuckpeerer · 轻量摄像头防偷窥监测（Windows）
 
 > **AI 声明**：本项目的源码、文档、构建与验证均由 AI 编程代理完成，非人工手写。使用前请自行审阅代码。
 >
@@ -6,14 +6,15 @@
 
 只监视**你选中的那一个摄像头**。它被别的程序打开时，屏幕顶部正中冒出一颗很小的绿点；摄像头释放后绿点消失。
 
-**下载**：[最新 Release](https://github.com/yuyu-git0721/fuckpeerer/releases/latest) · `CamGuard-1.2.2.exe`（73 KB，免安装）
+**下载**：[最新 Release](https://github.com/yuyu-git0721/fuckpeerer/releases/latest) · `CamGuard-1.2.3.exe`（77 KB，免安装）
 
 - **不碰画面**：只读系统活动状态，不开摄像头、不抢占、不黑屏
 - **只认选中设备**：主摄像头亮灯，展台/其它摄像头被使用不触发
 - **完全静默**：无窗口、无声音、无托盘图标、零通知
 - **抗闪烁**：传感器偶发漏报时绿点保持 1.8 秒；每秒自愈重绘，休眠唤醒/显示切换后自动回来
+- **检测自恢复**：开机传感器未就绪每 5 秒重试；每 15 分钟重建监视器；休眠恢复后自动重建
 - **大屏自适应**：配置窗按屏幕工作区整体缩放，希沃 4K 等 100% 缩放的大屏不再挤成小窗口
-- 单文件 **73 KB**（当前 1.2.2），依赖系统自带 .NET Framework 4.x
+- 单文件 **77 KB**（当前 1.2.3），依赖系统自带 .NET Framework 4.x
 - 空闲常驻实测 **≈21 MB / 9 线程**，10 秒累计 0.17 秒 CPU
 - 本机 Kaspersky 21.27 扫描 `ok`，0 检出
 
@@ -55,15 +56,23 @@ Windows 自带的 **传感器活动监视器**（Media Foundation）按**设备*
 - 友好名（`Integrated Camera`）
 - 正在取流的进程 PID 与 streaming 状态
 
-CamGuard 把配置里的 DirectShow 设备路径归一化成设备实例 ID，逐条比对；只有**选中的那一个** streaming 才亮灯，其它摄像头的记录直接忽略。
+CamGuard 用 4 级顺序匹配选中的设备：
+
+1. 配置时记录的 `sensorlink`（系统传感器符号链接）
+2. DirectShow 设备路径的完整 USB 实例 ID
+3. 硬件键 `usb#vid_xxxx&pid_yyyy&mi_00`（忽略实例后缀，驱动重装/Windows 更新后仍能对上）
+4. 友好名兜底
+
+匹配上之后，只要 `streaming=True`，或者该设备报告里仍有进程（Frame Server 常见 `streaming=False`），就亮灯。1.2.3 之前只认 `streaming=True`，这正是“相机在用但绿点不出现”的主要漏检原因。
 
 本机实测：
 
-- 选中 `Integrated Camera`，用另一个进程打开它 → 传感器报告 `streaming=True`，绿点亮
+- 系统“相机”应用打开摄像头：`streaming=True` → 绿点亮
+- 传感器报告 `streaming=False` 但 `procs=1`：仍判定为占用 → 绿点亮
+- 把配置里的实例 ID 改坏、名称改为 `Renamed Camera After Update`：靠 VID/PID 硬件键兜底 → 绿点亮
+- 把名称和路径都改坏、只保留 `sensorlink`：仍精确命中 → 绿点亮
 - 选中 `OBS Virtual Camera`，打开 `Integrated Camera` → 无任何日志、无绿点
-- 释放后约 1.8 秒内消失（迟滞用于抗闪烁），`--status` 显示“此刻占用：无”
-
-系统只在**有程序真正取流**时给 `streaming=True`；摄像头插着但没人用不会触发。
+- 关闭相机后约 1.8 秒内消失，`--status` 显示“此刻占用：无”
 
 ---
 
@@ -146,6 +155,8 @@ pollms=400         ; 事件回调之外的兜底轮询间隔
 | 绿点 | 截图确认出现在屏幕顶部正中，释放后消失 |
 | 抗闪烁 | 短时占用释放后绿点按 1.8 秒迟滞保持再消失，不闪断 |
 | 自愈 | 用 `ShowWindow(SW_HIDE)` 强行隐藏绿点，1.6 秒内自动重现 |
+| 漏检修复 | 传感器报告 `streaming=False procs=1` 时仍亮灯；实例 ID 变更后按 VID/PID 命中 |
+| 真实应用 | Windows「相机」打开/关闭，绿点随开随灭，关闭后无残留 |
 | 管理面板 | 停止监测后后台进程结束，`config.ini` 的 `autostart` 变为 0 |
 | 版本接管 | 1.1.0 后台实例被 1.2.0 前台启动结束并替换 |
 | 资源 | ≈21 MB / 9 线程 / 10 秒 0.17 秒 CPU |
@@ -168,15 +179,15 @@ pollms=400         ; 事件回调之外的兜底轮询间隔
 ## 九、下载与 Release
 
 - 最新版：https://github.com/yuyu-git0721/fuckpeerer/releases/latest
-- 当前版本：`v1.2.2` · `CamGuard-1.2.2.exe` · 75,264 字节
-- SHA-256：`eea8df6cfca535a1480e8fc3ce178484386bfed0305a54cec4bd1c02178311df`
+- 当前版本：`v1.2.3` · `CamGuard-1.2.3.exe` · 78,336 字节
+- SHA-256：`a0329aaf10828cc2a3fe18c88764fac204eae660786f417cea475cafc2e78fed`
 - 适用系统：Windows 10 1703+ / Windows 11，依赖系统自带 .NET Framework 4.x
-- Release 同时附带 `CamGuard-1.2.2.exe.sha256` 与自动生成的 Source code (zip / tar.gz)
+- Release 同时附带 `CamGuard-1.2.3.exe.sha256` 与自动生成的 Source code (zip / tar.gz)
 
 校验下载：
 
 ```powershell
-Get-FileHash .\CamGuard-1.2.2.exe -Algorithm SHA256
+Get-FileHash .\CamGuard-1.2.3.exe -Algorithm SHA256
 ```
 
 ---
